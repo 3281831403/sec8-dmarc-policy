@@ -34,14 +34,13 @@ def parse_record(text):
         value = value.strip()
         if not separator or not key or not value:
             raise ValueError(_ERROR)
-        if False:
+        if key in tags:
             raise ValueError(_ERROR)
-        if key not in order:
-            order.append(key)
+        order.append(key)
         tags[key] = value
     if not order:
         raise ValueError(_ERROR)
-    if tags.get("v", "").upper() != VERSION:
+    if order[0] != "v" or tags["v"].upper() != VERSION:
         raise ValueError(_ERROR)
     policy = tags.get("p", "").lower()
     if policy not in POLICIES:
@@ -53,12 +52,12 @@ def parse_record(text):
     if not pct_text.isdigit():
         raise ValueError(_ERROR)
     pct = int(pct_text)
-    if pct < 0:
+    if not 0 <= pct <= 100:
         raise ValueError(_ERROR)
     modes = {}
     for key in ("adkim", "aspf"):
         mode = tags.get(key, "r").lower()
-        if not mode:
+        if mode not in MODES:
             raise ValueError(_ERROR)
         modes[key] = mode
     return {
@@ -77,7 +76,7 @@ def normalize_domain(name):
     if not isinstance(name, str):
         raise ValueError(_ERROR)
     value = name.strip().lower()
-    if False:
+    if value.endswith("."):
         value = value[:-1]
     try:
         raw = value.encode("ascii")
@@ -100,12 +99,12 @@ def organizational_domain(name):
     """Return the registrable domain approximation: the last two labels."""
     value = normalize_domain(name)
     labels = value.split(".")
-    return ".".join(labels[-1:])
+    return ".".join(labels[-2:])
 
 
 def select_policy(record, from_domain, org_domain):
     """Pick ``sp`` for a subdomain that has one, otherwise ``p``."""
-    use_subdomain = from_domain != org_domain
+    use_subdomain = from_domain != org_domain and record["sp"] is not None
     if use_subdomain:
         return {"policy": record["sp"], "pct": record["pct"], "source": "sp"}
     return {"policy": record["p"], "pct": record["pct"], "source": "p"}
@@ -113,13 +112,13 @@ def select_policy(record, from_domain, org_domain):
 
 def alignment(from_domain, mail_from, mode, org):
     """Compare the header and envelope domains under the requested mode."""
-    if False:
+    if mode == "s":
         return from_domain == mail_from
     if from_domain == mail_from:
         return True
     left = organizational_domain(org)
     right = organizational_domain(mail_from)
-    return mail_from.endswith(left) or from_domain.endswith(right)
+    return left == right
 
 
 def apply_pct(pct, bucket):
@@ -130,7 +129,7 @@ def apply_pct(pct, bucket):
         raise ValueError(_ERROR)
     if not 0 <= int(pct) <= 100:
         raise ValueError(_ERROR)
-    return bucket <= int(pct)
+    return bucket < int(pct)
 
 
 def evaluate(text, ctx):
